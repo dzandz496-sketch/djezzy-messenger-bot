@@ -5,7 +5,6 @@ const fs = require('fs');
 const https = require('https'); 
 const { HttpsProxyAgent } = require('https-proxy-agent');
 
-// دالة لتنظيف متغيرات البيئة من أي علامات تنصيص أو مسافات زائدة في Render
 function cleanEnv(val, fallback = "") {
     if (!val) return fallback;
     return String(val).replace(/^["']|["']$/g, '').trim();
@@ -18,12 +17,25 @@ const PAGE_ACCESS_TOKEN = cleanEnv(process.env.PAGE_ACCESS_TOKEN);
 const VERIFY_TOKEN = cleanEnv(process.env.VERIFY_TOKEN, "djezzy_bot_secure_pass"); 
 const PORT = process.env.PORT || 3000;
 
-// 🔥 البروكسي الجزائري المدفوع (مخفي داخل متغيرات Render)
 const proxyUrl = cleanEnv(process.env.PROXY_URL);
 const djezzyAgent = proxyUrl ? new HttpsProxyAgent(proxyUrl, { keepAlive: true, timeout: 30000 }) : undefined;
-
-// اتصال فيسبوك المباشر (بدون بروكسي لضمان سرعة رد البوت على الماسنجر)
 const fbAgent = new https.Agent({ keepAlive: true });
+
+// سجل تشخيصي لعرض الأخطاء والرسائل مباشرة في المتصفح
+const botDiagnostics = {
+    fbTokenStatus: "⏳ جاري الفحص...",
+    pageName: "غير معروف",
+    webhookSubStatus: "⏳ جاري الفحص...",
+    lastEvents: []
+};
+
+function addLogEvent(msg) {
+    const time = new Date().toLocaleTimeString("en-GB", { timeZone: "Africa/Algiers" });
+    const entry = `[${time}] ${msg}`;
+    console.log(entry);
+    botDiagnostics.lastEvents.unshift(entry);
+    if (botDiagnostics.lastEvents.length > 20) botDiagnostics.lastEvents.pop();
+}
 
 // =======================================================
 // 🔑 مفاتيح Djezzy API 
@@ -46,9 +58,6 @@ const OFFERS_LIST = {
     "BTLDATA2WEEKS": { "name": "⏳ 4GB أسبوعين (400دج)", "price": "400 DA", "desc": "صالحة لمدة 15 يوم" }
 };
 
-// =======================================================
-// 🕒 فحص يوم الجمعة بتوقيت الجزائر (من 00:00 الجمعة إلى 00:00 السبت)
-// =======================================================
 function isFridayAlgeria() {
     const now = new Date();
     const dzTime = new Date(now.toLocaleString("en-US", { timeZone: "Africa/Algiers" }));
@@ -62,6 +71,40 @@ function getTodayKeyAlgeria() {
     const m = String(dzTime.getMonth() + 1).padStart(2, '0');
     const d = String(dzTime.getDate()).padStart(2, '0');
     return `${y}${m}${d}`;
+}
+
+// =======================================================
+// 🔍 فحص التوكن وتفعيل اشتراك الصفحة تلقائياً عند التشغيل
+// =======================================================
+async function verifyAndSubscribeFacebook() {
+    if (!PAGE_ACCESS_TOKEN) {
+        botDiagnostics.fbTokenStatus = "❌ مفقود في إعدادات Render";
+        addLogEvent("❌ [FB-CHECK] PAGE_ACCESS_TOKEN غير موجود!");
+        return;
+    }
+    try {
+        // 1. فحص صلاحية التوكن ومعرفة اسم الصفحة
+        const meRes = await axios.get(`https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${PAGE_ACCESS_TOKEN}`, { httpsAgent: fbAgent });
+        botDiagnostics.pageName = `${meRes.data.name} (ID: ${meRes.data.id})`;
+        botDiagnostics.fbTokenStatus = "✅ صالح وشغال 100%";
+        addLogEvent(`✅ [FB-CHECK] التوكن صالح! متصل بصفحة: ${meRes.data.name} (${meRes.data.id})`);
+
+        // 2. تفعيل اشتراك الصفحة في أحداث الماسنجر تلقائياً
+        const subRes = await axios.post(`https://graph.facebook.com/v20.0/me/subscribed_apps`, {
+            subscribed_fields: ["messages", "messaging_postbacks"],
+            access_token: PAGE_ACCESS_TOKEN
+        }, { httpsAgent: fbAgent });
+
+        if (subRes.data && subRes.data.success) {
+            botDiagnostics.webhookSubStatus = "✅ مفعل تلقائياً (messages, messaging_postbacks)";
+            addLogEvent(`✅ [FB-WEBHOOK] تم تفعيل اشتراك الصفحة في الرسائل تلقائياً!`);
+        }
+    } catch (e) {
+        const errData = e.response ? JSON.stringify(e.response.data) : e.message;
+        botDiagnostics.fbTokenStatus = `❌ التوكن غير صالح أو ملغى: ${errData}`;
+        botDiagnostics.webhookSubStatus = "❌ فشل بسبب خطأ التوكن";
+        addLogEvent(`❌ [FB-CHECK-ERROR] فيسبوك رفض التوكن: ${errData}`);
+    }
 }
 
 // =======================================================
@@ -98,18 +141,15 @@ class DjezzyClient {
     async sendOtp(p) { 
         p = this.normalizePhone(p);
         try {
-            console.log(`📡 [DJEZZY-API] إرسال OTP للرقم: ${p}`);
+            addLogEvent(`📡 إرسال OTP للرقم: ${p}`);
             const payload = `msisdn=${p}&scope=smsotp&client_id=${CLIENT_ID}`;
             const r = await this.axios.post("/mobile-api/oauth2/registration", payload, {
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
             });
-            console.log(`📥 [DJEZZY-API] رد OTP للرقم ${p} -> Status: ${r.status}`);
-            if (![200, 201, 204].includes(r.status)) {
-                console.error(`⚠️ [DJEZZY-OTP-FAIL] تفاصيل الرد:`, r.data);
-            }
+            addLogEvent(`📥 رد OTP للرقم ${p} -> Status: ${r.status}`);
             return [200, 201, 204].includes(r.status);
         } catch (e) {
-            console.error(`❌ [DJEZZY-PROXY-ERROR] فشل اتصال sendOtp:`, e.message);
+            addLogEvent(`❌ خطأ بروكسي في sendOtp: ${e.message}`);
             return false;
         }
     }
@@ -117,15 +157,12 @@ class DjezzyClient {
     async login(p, o) {
         p = this.normalizePhone(p);
         try {
-            console.log(`📡 [DJEZZY-API] محاولة تسجيل دخول للرقم: ${p} بالكود: ${o}`);
             const payload = `grant_type=mobile&client_id=${CLIENT_ID}&client_secret=${CLIENT_SECRET}&scope=openid&mobileNumber=${p}&otp=${o}`;
             const r = await this.axios.post("/mobile-api/oauth2/token", payload, {
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
             });
-            console.log(`📥 [DJEZZY-API] رد تسجيل الدخول -> Status: ${r.status}`);
             return r.status === 200 ? { success: true, data: r.data } : { success: false };
         } catch (e) {
-            console.error(`❌ [DJEZZY-LOGIN-ERROR] خطأ أثناء تسجيل الدخول:`, e.message);
             return { success: false };
         }
     }
@@ -134,26 +171,20 @@ class DjezzyClient {
         if (!this.refreshToken) return { success: false };
         const payload = `scope=openid&client_secret=${CLIENT_SECRET}&client_id=${CLIENT_ID}&grant_type=refresh_token&refresh_token=${this.refreshToken}`;
         try {
-            console.log(`🔄 [DJEZZY-API] جاري تجديد التوكن...`);
             const r = await this.axios.post("/mobile-api/oauth2/token", payload, {
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
             });
             if (r.status === 200 && r.data.access_token) {
                 this.accessToken = r.data.access_token;
                 if (r.data.refresh_token) this.refreshToken = r.data.refresh_token;
-                console.log(`✅ [DJEZZY-API] تم تجديد التوكن بنجاح.`);
                 return { success: true, token: this.accessToken, refreshToken: this.refreshToken };
             }
-            console.error(`⚠️ [DJEZZY-REFRESH-FAIL] فشل تجديد التوكن -> Status: ${r.status}`);
-        } catch (e) {
-            console.error(`❌ [DJEZZY-REFRESH-ERROR] خطأ في تجديد التوكن:`, e.message);
-        }
+        } catch (e) {}
         return { success: false };
     }
 
     async getDetails(phone, retry = true) {
         const msisdn = this.normalizePhone(phone);
-        
         try {
             const balanceUrl = `/mobile-api/api/v1/subscribers/main-balance/${msisdn}?include=surprise-products,subscription-type-illegibility,connected-products,subscription-history,flash-products,supplementary-informations,available-services`;
             const balRes = await this.axios.get(balanceUrl);
@@ -172,7 +203,6 @@ class DjezzyClient {
                 if (data.data) {
                     mainBalance = data.data.mainBalance || "0";
                     due = data.data.due || "0";
-                    
                     if (data.data.customerInformations && data.data.customerInformations.subscriptionType) {
                         let subTypeObj = data.data.customerInformations.subscriptionType;
                         if (subTypeObj.name) {
@@ -193,10 +223,7 @@ class DjezzyClient {
                 let foundBundles = false;
                 if (subsRes.status === 200 && Array.isArray(subsRes.data)) {
                     subsRes.data.forEach(sub => {
-                        let name = "";
-                        if (sub.commercialName) name = sub.commercialName.ar || sub.commercialName.fr || sub.commercialName.en || sub.code;
-                        else name = sub.code;
-                        
+                        let name = sub.commercialName ? (sub.commercialName.ar || sub.commercialName.fr || sub.commercialName.en || sub.code) : sub.code;
                         msg += `🔹 ${name}\n`;
                         
                         if (sub.balances && Array.isArray(sub.balances)) {
@@ -224,7 +251,6 @@ class DjezzyClient {
                                 }
                             });
                         }
-                        
                         let expiry = (sub.expiryAt || "").replace('T', ' ').split('.')[0];
                         if (expiry) msg += `  ⏳ تنتهي: ${expiry}\n`;
                         msg += `➖\n`;
@@ -234,10 +260,8 @@ class DjezzyClient {
                 if (!foundBundles) msg += "🔸 لا توجد باقات مفعلة حالياً.";
                 return { success: true, msg: msg, newTokens: { t: this.accessToken, rt: this.refreshToken } };
             }
-            console.error(`⚠️ [DJEZZY-BALANCE-FAIL] Status: ${balRes.status}`, balRes.data);
             return { success: false, msg: "⚠️ تعذر جلب البيانات. يرجى تسجيل الدخول مجدداً." };
         } catch (e) {
-            console.error(`❌ [DJEZZY-BALANCE-ERROR] خطأ اتصال:`, e.message);
             return { success: false, msg: "⛔ خطأ في الاتصال بخوادم جازي." };
         }
     }
@@ -248,10 +272,8 @@ class DjezzyClient {
 
         try {
             await this.axios.get(`/mobile-api/api/v1/services/shake/${msisdn}`);
-            
             let url = `/mobile-api/api/v1/subscribers/activate-product/${msisdn}`;
             let payload = JSON.stringify({ packageCode: code });
-            
             let res = await this.axios.post(url, payload, { headers: { 'Content-Type': 'application/json' } });
 
             if (res.status === 401 && retry) {
@@ -264,15 +286,11 @@ class DjezzyClient {
             if (res.status === 200 || res.status === 201 || msgStr.includes("success")) {
                 return { msg: `✅ تم!\n📦 ${info.name}\n💰 خُصم: ${info.price}`, newTokens: { t: this.accessToken, rt: this.refreshToken } };
             }
-
             if (res.status === 402 || msgStr.includes("insuffisant") || msgStr.includes("balance")) {
                 return { msg: `⚠️ رصيد غير كافٍ لتفعيل العرض.\nالمطلوب: ${info.price}`, newTokens: { t: this.accessToken, rt: this.refreshToken } };
             }
-
             return { msg: `❌ فشل التفعيل.\nالرد: ${res.status}\nالسبب: ${msgStr || "غير معروف"}`, newTokens: { t: this.accessToken, rt: this.refreshToken } };
-
         } catch (error) { 
-            console.error(`❌ [DJEZZY-OFFER-ERROR]:`, error.message);
             return { msg: `⛔ خطأ في الاتصال بالسيرفر.`, newTokens: null }; 
         }
     }
@@ -289,27 +307,18 @@ class DjezzyClient {
                     let pCode = String(pkg.packageCode || "").toUpperCase();
                     if (pCode.includes("WALK") && pkg.subscriptionDateTime) {
                         let time = new Date(pkg.subscriptionDateTime).getTime();
-                        if (!isNaN(time) && time > latestTime) {
-                            latestTime = time;
-                        }
+                        if (!isNaN(time) && time > latestTime) latestTime = time;
                     }
                 }
                 if (latestTime > 0) {
                     const WEEK_MS = 604800000; 
                     let remaining = (latestTime + WEEK_MS) - Date.now();
-                    
                     if (remaining > 0) {
                         let days = Math.floor(remaining / 86400000);
                         let hours = Math.floor((remaining % 86400000) / 3600000);
                         let mins = Math.floor((remaining % 3600000) / 60000);
                         let secs = Math.floor((remaining % 60000) / 1000);
-                        
-                        let timeStr = "";
-                        if (days > 0) timeStr = `${days}ي و ${hours}س`;
-                        else if (hours > 0) timeStr = `${hours}س و ${mins}د`;
-                        else if (mins > 0) timeStr = `${mins}د و ${secs}ث`;
-                        else timeStr = `${secs}ث`;
-
+                        let timeStr = days > 0 ? `${days}ي و ${hours}س` : (hours > 0 ? `${hours}س و ${mins}د` : (mins > 0 ? `${mins}د و ${secs}ث` : `${secs}ث`));
                         return `⏳ لم يمر أسبوع بعد.\nالوقت المتبقي: ${timeStr}`;
                     }
                 }
@@ -327,35 +336,25 @@ class DjezzyClient {
             const res = await this.axios.post(url, payloadStr, { headers: { 'Content-Type': 'application/json' } });
             const msgStr = String((res.data && res.data.message) || "").toLowerCase();
 
-            if (res.status === 401) {
-                if (!msgStr.includes("unauthorized product") && retry) {
-                    let refreshed = await this.refreshAuthToken();
-                    if (refreshed.success) return await this.activateWalkWin(phone, false);
-                }
+            if (res.status === 401 && !msgStr.includes("unauthorized product") && retry) {
+                let refreshed = await this.refreshAuthToken();
+                if (refreshed.success) return await this.activateWalkWin(phone, false);
             }
-
             if (res.status === 200 || res.status === 201 || msgStr.includes("success")) {
                 return { msg: "🎉 تم تفعيل (2GB) بنجاح!", newTokens: { t: this.accessToken, rt: this.refreshToken } };
             }
-
             if (res.status === 402 || msgStr.includes("not enough") || msgStr.includes("balance")) {
-                 return { msg: "⚠️ غير مؤهل (يجب استهلاك 100 دج).", newTokens: { t: this.accessToken, rt: this.refreshToken } };
+                return { msg: "⚠️ غير مؤهل (يجب استهلاك 100 دج).", newTokens: { t: this.accessToken, rt: this.refreshToken } };
             }
-
             let historyMsg = await this.getWalkWinRemainingTime(phone);
             if (historyMsg) return { msg: historyMsg, newTokens: { t: this.accessToken, rt: this.refreshToken } };
 
             return { msg: "⚠️ غير مؤهل للتفعيل حالياً.\n(تلميح: يجب استهلاك 100 دج على الأقل).", newTokens: { t: this.accessToken, rt: this.refreshToken } };
-
         } catch (error) {
-            console.error(`❌ [DJEZZY-WALK-ERROR]:`, error.message);
             return { msg: "⛔ خطأ في الاتصال بخوادم جازي.", newTokens: null };
         }
     }
 
-    // =======================================================
-    // 🕌 دوال هدية الجمعة 6GB (GIFTWALKWIN6GDAY)
-    // =======================================================
     async checkFridayCampaign(phone, retry = true) {
         const msisdn = this.normalizePhone(phone);
         const url = `/mobile-api/api/v1/services/walk/campaign/${msisdn}`;
@@ -369,7 +368,6 @@ class DjezzyClient {
                 const data = res.data.data;
                 if (data && Array.isArray(data.wawLevels) && data.wawLevels.length > 0) {
                     const reward = String(data.wawLevels[0].reward || "").trim();
-                    console.log(`🕌 [FRIDAY-CHECK] الرقم ${msisdn} -> Reward: ${reward}`);
                     return {
                         isReady: reward.toUpperCase() === REWARD_6GB_CODE,
                         reward: reward,
@@ -379,7 +377,6 @@ class DjezzyClient {
             }
             return { isReady: false, newTokens: { t: this.accessToken, rt: this.refreshToken } };
         } catch (e) {
-            console.error(`❌ [FRIDAY-CHECK-ERROR]:`, e.message);
             return { isReady: false, newTokens: null };
         }
     }
@@ -391,31 +388,25 @@ class DjezzyClient {
 
         try {
             await this.checkFridayCampaign(phone, true);
-
             const res = await this.axios.post(url, payloadStr, { headers: { 'Content-Type': 'application/json' } });
             const msgStr = String((res.data && res.data.message) || "").toLowerCase();
 
-            if (res.status === 401) {
-                if (!msgStr.includes("unauthorized product") && retry) {
-                    let refreshed = await this.refreshAuthToken();
-                    if (refreshed.success) return await this.activateFridayReward(phone, false);
-                }
+            if (res.status === 401 && !msgStr.includes("unauthorized product") && retry) {
+                let refreshed = await this.refreshAuthToken();
+                if (refreshed.success) return await this.activateFridayReward(phone, false);
             }
-
             if (res.status === 200 || res.status === 201 || msgStr.includes("success")) {
                 return {
                     msg: "🎉 جمعة مباركة! تم تفعيل هدية الجمعة (6GB) بنجاح! 🕌✨",
                     newTokens: { t: this.accessToken, rt: this.refreshToken }
                 };
             }
-
             if (res.status === 402 || msgStr.includes("not enough") || msgStr.includes("balance")) {
                 return {
                     msg: "⚠️ غير مؤهل لهدية الجمعة 6GB (يجب استهلاك 100 دج على الأقل).",
                     newTokens: { t: this.accessToken, rt: this.refreshToken }
                 };
             }
-
             let historyMsg = await this.getWalkWinRemainingTime(phone);
             if (historyMsg) return { msg: historyMsg, newTokens: { t: this.accessToken, rt: this.refreshToken } };
 
@@ -424,14 +415,13 @@ class DjezzyClient {
                 newTokens: { t: this.accessToken, rt: this.refreshToken }
             };
         } catch (error) {
-            console.error(`❌ [FRIDAY-ACTIVATE-ERROR]:`, error.message);
             return { msg: "⛔ خطأ في الاتصال بخوادم جازي.", newTokens: null };
         }
     }
 }
 
 // =======================================================
-// 🌐 خادم الويب وإدارة القوائم
+// 🌐 خادم الويب ولوحة الفحص المباشر
 // =======================================================
 const app = express();
 app.use(bodyParser.json());
@@ -465,29 +455,43 @@ function getMainMenuText() {
     return txt;
 }
 
-// مسار فحص حالة البوت على Render
+// لوحة تشخيص تفتح مباشرة من المتصفح لمعرفة سبب أي عطل فوراً
 app.get('/', (req, res) => {
-    res.status(200).send('✅ Djezzy Messenger Bot is running!');
+    res.status(200).send(`
+        <html dir="rtl" lang="ar">
+        <head><meta charset="utf-8"><title>فحص بوت جازي</title></head>
+        <body style="font-family: Tahoma, sans-serif; padding: 20px; background: #111; color: #eee;">
+            <h2>🚀 لوحة فحص بوت جازي على Render</h2>
+            <p><b>🔑 حالة التوكن (PAGE_ACCESS_TOKEN):</b> ${botDiagnostics.fbTokenStatus}</p>
+            <p><b>📄 الصفحة المربوطة:</b> ${botDiagnostics.pageName}</p>
+            <p><b>🔔 اشتراك الرسائل (Webhook Subscription):</b> ${botDiagnostics.webhookSubStatus}</p>
+            <p><b>🌐 البروكسي الجزائري:</b> ${proxyUrl ? "✅ مفعل" : "❌ مفقود"}</p>
+            <hr>
+            <h3>🔗 إعدادات Webhook التي يجب وضعها في فيسبوك:</h3>
+            <p><b>Callback URL:</b> <code>https://djezzy-messenger-bot-co2i.onrender.com/webhook</code></p>
+            <p><b>Verify Token:</b> <code>${VERIFY_TOKEN}</code></p>
+            <hr>
+            <h3>📋 آخر الأحداث والرسائل المستلمة (Live Logs):</h3>
+            <pre style="background:#222; padding:15px; border-radius:8px; direction:ltr; text-align:left;">${botDiagnostics.lastEvents.join('\n') || 'لم تصل أي رسالة من فيسبوك بعد...'}</pre>
+        </body>
+        </html>
+    `);
 });
 
-// التحقق من Webhook فيسبوك
 app.get('/webhook', (req, res) => {
     const mode = req.query['hub.mode'];
     const token = req.query['hub.verify_token'];
     const challenge = req.query['hub.challenge'];
 
-    console.log(`🔍 [WEBHOOK-VERIFY] طلب تحقق من فيسبوك -> Mode: ${mode} | Token مطابق؟ ${token === VERIFY_TOKEN}`);
+    addLogEvent(`🔍 [WEBHOOK-VERIFY] طلب تحقق من فيسبوك | Token مطابق؟ ${token === VERIFY_TOKEN}`);
 
     if (mode === 'subscribe' && token === VERIFY_TOKEN) {
-        console.log(`✅ [WEBHOOK-VERIFY] تم قبول التحقق بنجاح!`);
         res.status(200).send(challenge);
     } else {
-        console.error(`❌ [WEBHOOK-VERIFY] فشل التحقق! التوكن المرسل (${token}) لا يطابق (${VERIFY_TOKEN})`);
         res.sendStatus(403);
     }
 });
 
-// استقبال الرسائل من فيسبوك
 app.post('/webhook', async (req, res) => {
     let body = req.body;
     if (body && body.object === 'page') {
@@ -500,7 +504,7 @@ app.post('/webhook', async (req, res) => {
 
                 if (webhook_event.message && webhook_event.message.is_echo) continue;
 
-                console.log(`📩 [WEBHOOK-EVENT] حدث جديد من المستخدم (${sender_psid}):`, JSON.stringify(webhook_event.message || webhook_event.postback));
+                addLogEvent(`📩 رسالة واردة من (${sender_psid}): ${JSON.stringify(webhook_event.message || webhook_event.postback)}`);
 
                 sendTypingOn(sender_psid);
                 try {
@@ -510,12 +514,11 @@ app.post('/webhook', async (req, res) => {
                         await handlePostback(sender_psid, webhook_event.postback);
                     }
                 } catch (err) {
-                    console.error(`❌ [HANDLER-ERROR] خطأ أثناء معالجة رسالة (${sender_psid}):`, err);
+                    addLogEvent(`❌ خطأ معالجة (${sender_psid}): ${err.message}`);
                 }
             }
         }
     } else {
-        console.warn(`⚠️ [WEBHOOK-POST] طلب غير معروف ليس من صفحة:`, JSON.stringify(body));
         res.sendStatus(404);
     }
 });
@@ -527,7 +530,7 @@ async function sendTypingOn(sender_psid) {
             "sender_action": "typing_on"
         }, { httpsAgent: fbAgent });
     } catch (e) {
-        console.error(`❌ [FB-TYPING-ERROR] فشل إرسال حالة الكتابة إلى (${sender_psid}):`, e.response ? JSON.stringify(e.response.data) : e.message);
+        addLogEvent(`❌ خطأ إرسال Typing: ${e.response ? JSON.stringify(e.response.data) : e.message}`);
     }
 }
 
@@ -537,9 +540,9 @@ async function callSendAPI(sender_psid, response) {
             "recipient": { "id": sender_psid },
             "message": response
         }, { httpsAgent: fbAgent });
-        console.log(`📤 [FB-SEND-OK] تم إرسال الرد بنجاح إلى (${sender_psid})`);
+        addLogEvent(`📤 تم الرد بنجاح على (${sender_psid})`);
     } catch (e) {
-        console.error(`❌ [FB-SEND-ERROR] فشل إرسال الرسالة إلى (${sender_psid}):`, e.response ? JSON.stringify(e.response.data) : e.message);
+        addLogEvent(`❌ فشل إرسال الرد لـ (${sender_psid}): ${e.response ? JSON.stringify(e.response.data) : e.message}`);
     }
 }
 
@@ -738,12 +741,8 @@ async function handlePostback(sender_psid, received_postback) {
     }
 }
 
-// =======================================================
-// 🔔 الفحص التلقائي لهدية الجمعة وإشعار المستخدمين
-// =======================================================
 async function checkAllSavedNumbersFriday() {
     if (!isFridayAlgeria()) return;
-
     let db = loadData();
     let todayKey = getTodayKeyAlgeria();
     let updated = false;
@@ -751,25 +750,21 @@ async function checkAllSavedNumbersFriday() {
     for (let psid of Object.keys(db)) {
         let acc = db[psid];
         if (!acc || !acc.phone || !acc.token) continue;
-
         let notifiedField = `friday_notified_${todayKey}`;
         if (acc[notifiedField]) continue;
 
         try {
             let client = new DjezzyClient(acc);
             let check = await client.checkFridayCampaign(acc.phone);
-
             if (check.newTokens) {
                 acc.token = check.newTokens.t;
                 acc.refreshToken = check.newTokens.rt;
                 updated = true;
             }
-
             if (check.isReady) {
                 acc[notifiedField] = true;
                 updated = true;
                 let localPhone = acc.phone.startsWith("213") ? "0" + acc.phone.substring(3) : acc.phone;
-
                 await callSendAPI(psid, {
                     "attachment": {
                         "type": "template",
@@ -786,19 +781,13 @@ async function checkAllSavedNumbersFriday() {
             }
         } catch (e) {}
     }
-
     if (updated) saveData(db);
 }
 
 setInterval(checkAllSavedNumbersFriday, 30 * 60 * 1000);
 
-app.listen(PORT, () => {
-    console.log(`===================================================`);
-    console.log(`🚀 Professional Messenger Bot running on port ${PORT}`);
-    console.log(`🔑 PAGE_ACCESS_TOKEN: ${PAGE_ACCESS_TOKEN ? "✅ موجود (طوله " + PAGE_ACCESS_TOKEN.length + " حرف)" : "❌ مفقود تماماً!"}`);
-    console.log(`🌐 PROXY_URL: ${proxyUrl ? "✅ موجود ومفعل" : "❌ مفقود! لن تعمل طلبات جازي"}`);
-    console.log(`🛡️ VERIFY_TOKEN: ${VERIFY_TOKEN}`);
-    console.log(`🕌 هل اليوم الجمعة بتوقيت الجزائر؟ ${isFridayAlgeria() ? "نعم ✅" : "لا ❌"}`);
-    console.log(`===================================================`);
+app.listen(PORT, async () => {
+    addLogEvent(`🚀 البوت يعمل الآن على المنفذ ${PORT}`);
+    await verifyAndSubscribeFacebook();
     if (isFridayAlgeria()) checkAllSavedNumbersFriday();
 });
