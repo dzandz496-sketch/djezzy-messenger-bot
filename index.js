@@ -83,13 +83,11 @@ async function verifyAndSubscribeFacebook() {
         return;
     }
     try {
-        // 1. فحص صلاحية التوكن ومعرفة اسم الصفحة
         const meRes = await axios.get(`https://graph.facebook.com/v20.0/me?fields=id,name&access_token=${PAGE_ACCESS_TOKEN}`, { httpsAgent: fbAgent });
         botDiagnostics.pageName = `${meRes.data.name} (ID: ${meRes.data.id})`;
         botDiagnostics.fbTokenStatus = "✅ صالح وشغال 100%";
         addLogEvent(`✅ [FB-CHECK] التوكن صالح! متصل بصفحة: ${meRes.data.name} (${meRes.data.id})`);
 
-        // 2. تفعيل اشتراك الصفحة في أحداث الماسنجر تلقائياً
         const subRes = await axios.post(`https://graph.facebook.com/v20.0/me/subscribed_apps`, {
             subscribed_fields: ["messages", "messaging_postbacks"],
             access_token: PAGE_ACCESS_TOKEN
@@ -196,64 +194,123 @@ class DjezzyClient {
 
             if (balRes.status === 200) {
                 const data = balRes.data;
-                let mainBalance = "0";
-                let due = "0";
-                let simType = "";
+                let mainBalance = 0;
+                let due = 0;
+                let simType = "دجيزي";
                 
-                if (data.data) {
-                    mainBalance = data.data.mainBalance || "0";
-                    due = data.data.due || "0";
+                if (data && data.data) {
+                    mainBalance = parseFloat(data.data.mainBalance || 0);
+                    due = parseFloat(data.data.due || 0);
                     if (data.data.customerInformations && data.data.customerInformations.subscriptionType) {
                         let subTypeObj = data.data.customerInformations.subscriptionType;
                         if (subTypeObj.name) {
-                            simType = subTypeObj.name.ar || subTypeObj.name.fr || subTypeObj.name.en || "";
+                            simType = subTypeObj.name.ar || subTypeObj.name.fr || subTypeObj.name.en || "دجيزي";
                         }
                     }
                 }
 
-                let msg = `📱 الشريحة: ${simType}\n💰 الرصيد الأساسي: ${parseFloat(mainBalance).toFixed(2)} دج\n`;
-                if (parseFloat(due) > 0) {
-                    msg += `💸 التسبيق (دين): ${parseFloat(due).toFixed(2)} دج\n`;
+                let msg = `📱 الشريحة: ${simType}\n💰 الرصيد الأساسي: ${mainBalance.toFixed(2)} دج\n`;
+                if (due > 0) {
+                    msg += `💸 التسبيق (دين): ${due.toFixed(2)} دج\n`;
                 }
                 msg += `\n📦 باقاتك الفعالة:\n`;
 
                 const subsUrl = `/mobile-api/api/v1/subscribers/connected-products-balances/${msisdn}`;
                 const subsRes = await this.axios.get(subsUrl);
 
+                // استخراج مصفوفة الباقات من جميع المسارات الممكنة في استجابة جازي
+                let subsList = [];
+                if (subsRes && subsRes.status === 200 && subsRes.data) {
+                    if (Array.isArray(subsRes.data)) {
+                        subsList = subsRes.data;
+                    } else if (Array.isArray(subsRes.data.data)) {
+                        subsList = subsRes.data.data;
+                    } else if (subsRes.data.data && Array.isArray(subsRes.data.data.connectedProducts)) {
+                        subsList = subsRes.data.data.connectedProducts;
+                    } else if (Array.isArray(subsRes.data.connectedProducts)) {
+                        subsList = subsRes.data.connectedProducts;
+                    }
+                }
+
+                // مسار احتياطي: استخراج الباقات من استجابة main-balance إذا لم ترجع من الرابط المنفصل
+                if (subsList.length === 0 && data && data.data) {
+                    if (Array.isArray(data.data.connectedProducts)) {
+                        subsList = data.data.connectedProducts;
+                    } else if (data.data.connectedProducts && Array.isArray(data.data.connectedProducts.data)) {
+                        subsList = data.data.connectedProducts.data;
+                    } else if (Array.isArray(data.data['connected-products'])) {
+                        subsList = data.data['connected-products'];
+                    } else if (Array.isArray(data.included)) {
+                        subsList = data.included;
+                    }
+                }
+
+                addLogEvent(`📦 [SUBS-CHECK] عدد الباقات المستخرجة للرقم ${msisdn}: ${subsList.length}`);
+
                 let foundBundles = false;
-                if (subsRes.status === 200 && Array.isArray(subsRes.data)) {
-                    subsRes.data.forEach(sub => {
-                        let name = sub.commercialName ? (sub.commercialName.ar || sub.commercialName.fr || sub.commercialName.en || sub.code) : sub.code;
-                        msg += `🔹 ${name}\n`;
-                        
-                        if (sub.balances && Array.isArray(sub.balances)) {
-                            sub.balances.forEach(bal => {
-                                let remaining = bal.remaining || 0;
-                                let unit = bal.usageUnit || "";
-                                let uType = bal.usageType || "";
-                                let unlimited = bal.unlimited || false;
-                                
+                if (subsList.length > 0) {
+                    subsList.forEach(rawSub => {
+                        if (!rawSub || rawSub.isPlaceholder) return;
+                        const sub = rawSub.attributes ? { ...rawSub, ...rawSub.attributes } : rawSub;
+
+                        // استخراج اسم الباقة بنفس طريقة MynemberActivity
+                        let name = "";
+                        if (sub.commercialName && typeof sub.commercialName === "object") {
+                            name = sub.commercialName.ar || sub.commercialName.fr || sub.commercialName.en || "";
+                        } else if (typeof sub.commercialName === "string") {
+                            name = sub.commercialName;
+                        }
+                        if (!name) name = sub.code || sub.id || "باقة";
+
+                        let subLines = "";
+                        let hasValidBalance = false;
+
+                        const balances = Array.isArray(sub.balances)
+                            ? sub.balances
+                            : (sub.balances && Array.isArray(sub.balances.data) ? sub.balances.data : []);
+
+                        if (balances.length > 0) {
+                            balances.forEach(rawBal => {
+                                if (!rawBal) return;
+                                const bal = rawBal.attributes ? { ...rawBal, ...rawBal.attributes } : rawBal;
+
+                                let remaining = parseFloat(bal.remaining !== undefined ? bal.remaining : (bal.remainingAmount || 0));
+                                if (isNaN(remaining)) remaining = 0;
+
+                                let unit = String(bal.usageUnit || "").trim();
+                                let unitUpper = unit.toUpperCase();
+                                let uType = String(bal.usageType || "").trim().toUpperCase();
+                                let unlimited = Boolean(bal.unlimited);
+
                                 if (unlimited) {
-                                    msg += `  📈 ${uType}: غير محدود\n`;
-                                    foundBundles = true;
+                                    subLines += `  📈 ${uType || "الاستهلاك"}: غير محدود\n`;
+                                    hasValidBalance = true;
                                 } else if (remaining > 0) {
-                                    if (unit === "MB" || unit === "GB" || uType === "DATA") {
-                                        let sizeStr = unit === "MB" ? `${(remaining/1024).toFixed(2)} جيجا` : `${remaining.toFixed(2)} ${unit}`;
-                                        msg += `  🌐 إنترنت: ${sizeStr}\n`;
+                                    if (uType === "DATA" || unitUpper === "MB" || unitUpper === "GB" || unitUpper === "GO" || unitUpper === "MO") {
+                                        let sizeStr = (unitUpper === "MB" || unitUpper === "MO")
+                                            ? `${(remaining / 1024).toFixed(2)} جيجا`
+                                            : `${remaining.toFixed(2)} ${unit || "جيجا"}`;
+                                        subLines += `  🌐 إنترنت: ${sizeStr}\n`;
                                     } else if (uType === "VOICE") {
-                                        msg += `  📞 مكالمات: ${Math.floor(remaining)} دقيقة\n`;
+                                        subLines += `  📞 مكالمات: ${Math.floor(remaining)} دقيقة\n`;
                                     } else if (uType === "SMS") {
-                                        msg += `  ✉️ رسائل: ${Math.floor(remaining)} رسالة\n`;
+                                        subLines += `  ✉️ رسائل: ${Math.floor(remaining)} رسالة\n`;
                                     } else {
-                                        msg += `  📉 باقي: ${remaining} ${unit}\n`;
+                                        subLines += `  📉 باقي: ${remaining} ${unit || "وحدة"}\n`;
                                     }
-                                    foundBundles = true;
+                                    hasValidBalance = true;
                                 }
                             });
                         }
-                        let expiry = (sub.expiryAt || "").replace('T', ' ').split('.')[0];
-                        if (expiry) msg += `  ⏳ تنتهي: ${expiry}\n`;
-                        msg += `➖\n`;
+
+                        if (hasValidBalance || balances.length === 0) {
+                            msg += `🔹 ${name}\n`;
+                            msg += subLines;
+                            let expiry = String(sub.expiryAt || sub.expirationDate || "").replace('T', ' ').split('.')[0];
+                            if (expiry) msg += `  ⏳ تنتهي: ${expiry}\n`;
+                            msg += `➖\n`;
+                            foundBundles = true;
+                        }
                     });
                 }
 
@@ -262,6 +319,7 @@ class DjezzyClient {
             }
             return { success: false, msg: "⚠️ تعذر جلب البيانات. يرجى تسجيل الدخول مجدداً." };
         } catch (e) {
+            addLogEvent(`❌ خطأ في getDetails: ${e.message}`);
             return { success: false, msg: "⛔ خطأ في الاتصال بخوادم جازي." };
         }
     }
@@ -455,7 +513,6 @@ function getMainMenuText() {
     return txt;
 }
 
-// لوحة تشخيص تفتح مباشرة من المتصفح لمعرفة سبب أي عطل فوراً
 app.get('/', (req, res) => {
     res.status(200).send(`
         <html dir="rtl" lang="ar">
@@ -466,10 +523,6 @@ app.get('/', (req, res) => {
             <p><b>📄 الصفحة المربوطة:</b> ${botDiagnostics.pageName}</p>
             <p><b>🔔 اشتراك الرسائل (Webhook Subscription):</b> ${botDiagnostics.webhookSubStatus}</p>
             <p><b>🌐 البروكسي الجزائري:</b> ${proxyUrl ? "✅ مفعل" : "❌ مفقود"}</p>
-            <hr>
-            <h3>🔗 إعدادات Webhook التي يجب وضعها في فيسبوك:</h3>
-            <p><b>Callback URL:</b> <code>https://djezzy-messenger-bot-co2i.onrender.com/webhook</code></p>
-            <p><b>Verify Token:</b> <code>${VERIFY_TOKEN}</code></p>
             <hr>
             <h3>📋 آخر الأحداث والرسائل المستلمة (Live Logs):</h3>
             <pre style="background:#222; padding:15px; border-radius:8px; direction:ltr; text-align:left;">${botDiagnostics.lastEvents.join('\n') || 'لم تصل أي رسالة من فيسبوك بعد...'}</pre>
@@ -482,8 +535,6 @@ app.get('/webhook', (req, res) => {
     const mode = req.query['hub.mode'];
     const token = req.query['hub.verify_token'];
     const challenge = req.query['hub.challenge'];
-
-    addLogEvent(`🔍 [WEBHOOK-VERIFY] طلب تحقق من فيسبوك | Token مطابق؟ ${token === VERIFY_TOKEN}`);
 
     if (mode === 'subscribe' && token === VERIFY_TOKEN) {
         res.status(200).send(challenge);
@@ -503,8 +554,6 @@ app.post('/webhook', async (req, res) => {
                 let sender_psid = webhook_event.sender.id;
 
                 if (webhook_event.message && webhook_event.message.is_echo) continue;
-
-                addLogEvent(`📩 رسالة واردة من (${sender_psid}): ${JSON.stringify(webhook_event.message || webhook_event.postback)}`);
 
                 sendTypingOn(sender_psid);
                 try {
@@ -529,9 +578,7 @@ async function sendTypingOn(sender_psid) {
             "recipient": { "id": sender_psid },
             "sender_action": "typing_on"
         }, { httpsAgent: fbAgent });
-    } catch (e) {
-        addLogEvent(`❌ خطأ إرسال Typing: ${e.response ? JSON.stringify(e.response.data) : e.message}`);
-    }
+    } catch (e) {}
 }
 
 async function callSendAPI(sender_psid, response) {
@@ -540,7 +587,6 @@ async function callSendAPI(sender_psid, response) {
             "recipient": { "id": sender_psid },
             "message": response
         }, { httpsAgent: fbAgent });
-        addLogEvent(`📤 تم الرد بنجاح على (${sender_psid})`);
     } catch (e) {
         addLogEvent(`❌ فشل إرسال الرد لـ (${sender_psid}): ${e.response ? JSON.stringify(e.response.data) : e.message}`);
     }
