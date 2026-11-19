@@ -203,7 +203,7 @@ async function verifyAndSubscribeFacebook() {
 }
 
 // =======================================================
-// 🔴 Ooredoo API Client (كامل: دخول، رصيد، عروض $15/$16، سناب $17، هدايا $8/$12/Snake)
+// 🔴 Ooredoo API Client (مع عدّاد الوقت المتبقي للهدية اليومية)
 // =======================================================
 class OoredooClient {
     constructor(userData = null) {
@@ -211,6 +211,7 @@ class OoredooClient {
         this.refreshToken = userData ? userData.refreshToken : null;
         this.instanceId = (userData && userData.instanceId) ? userData.instanceId : OoredooClient.generateInstanceId();
         this.platformSig = (userData && userData.platformSig) ? userData.platformSig : OoredooClient.generatePlatformSignature(this.instanceId);
+        this.lastGiftPlayedAt = (userData && userData.lastGiftPlayedAt) ? Number(userData.lastGiftPlayedAt) : 0;
 
         this.axios = axios.create({
             timeout: 20000,
@@ -303,8 +304,61 @@ class OoredooClient {
         }
     }
 
+    // مطابق لـ OoredooManager.parseIsoToMillis (UTC عند وجود Z، أو GMT+1 بتوقيت الجزائر)
+    static parseIsoToMillis(isoStr) {
+        if (!isoStr) return 0;
+        let cleaned = String(isoStr).trim();
+        if (!cleaned) return 0;
+
+        if (/^\d{10,13}$/.test(cleaned)) {
+            const num = Number(cleaned);
+            return cleaned.length === 10 ? num * 1000 : num;
+        }
+
+        const isUtc = cleaned.endsWith("Z") || cleaned.endsWith("z");
+        const hasOffset = /[+-]\d{2}:?\d{2}$/.test(cleaned);
+
+        // تقليص الكسور العشرية للثواني إلى 3 أرقام كحد أقصى
+        cleaned = cleaned.replace(/\.(\d{3})\d+/, ".$1");
+        if (!cleaned.includes("T") && cleaned.includes(" ")) {
+            cleaned = cleaned.replace(" ", "T");
+        }
+
+        if (!isUtc && !hasOffset) {
+            cleaned += "+01:00"; // توقيت الجزائر GMT+1
+        }
+
+        const parsed = Date.parse(cleaned);
+        if (!isNaN(parsed) && parsed > 0) return parsed;
+
+        const fallback = Date.parse(String(isoStr).trim().slice(0, 19) + "Z");
+        return !isNaN(fallback) && fallback > 0 ? fallback : 0;
+    }
+
+    // حساب وتنسيق الوقت المتبقي لمرور 24 ساعة (مطابق لـ OoredooMyMemberActivity$11)
+    static formatRemainingDailyGift(lastPlayedMs) {
+        if (!lastPlayedMs || lastPlayedMs <= 0) return null;
+        const DAY_MS = 86400000; // 24 ساعة (0x5265c00)
+        const remaining = DAY_MS - (Date.now() - lastPlayedMs);
+        if (remaining <= 0) return null;
+
+        const hours = Math.floor(remaining / 3600000);
+        const minutes = Math.floor((remaining % 3600000) / 60000);
+        const seconds = Math.floor((remaining % 60000) / 1000);
+
+        if (hours > 0) return `${hours} ساعة و ${minutes} دقيقة`;
+        if (minutes > 0) return `${minutes} دقيقة و ${seconds} ثانية`;
+        return `${seconds} ثانية`;
+    }
+
     getTokensSnapshot() {
-        return { t: this.accessToken, rt: this.refreshToken, iid: this.instanceId, psig: this.platformSig };
+        return {
+            t: this.accessToken,
+            rt: this.refreshToken,
+            iid: this.instanceId,
+            psig: this.platformSig,
+            lastGiftPlayedAt: this.lastGiftPlayedAt || undefined
+        };
     }
 
     syncFromJwt(msisdn) {
@@ -729,7 +783,6 @@ class OoredooClient {
         }
     }
 
-    // معالجة ردود الشراء (مطابق لـ handlePurchaseResponse في OoredooManager)
     handlePurchaseResponse(r, offerLabel = "") {
         const body = r.body || "";
         const upper = body.toUpperCase();
@@ -773,7 +826,6 @@ class OoredooClient {
         return { ok: false, msg: `❌ خطأ في السيرفر (رمز: ${r.code}).` };
     }
 
-    // شراء عرض ديناميكي (OoredooManager$16 -> /cvm/dynamic-bundle-purchase)
     async purchaseDynamicBundle(phone, bundleCode, offerLabel = "", retry = true) {
         await this.ensureValidToken(phone);
         const { normMsisdn } = this.syncFromJwt(phone);
@@ -797,7 +849,6 @@ class OoredooClient {
         }
     }
 
-    // شراء باقة BYOP (OoredooManager$15 -> /bundle/purchase/byop)
     async purchaseByopBundle(phone, byopPayload, offerLabel = "", retry = true) {
         await this.ensureValidToken(phone);
         const { normMsisdn } = this.syncFromJwt(phone);
@@ -821,7 +872,6 @@ class OoredooClient {
         }
     }
 
-    // تفعيل عرض سناب شات (OoredooManager$17 -> /snap-chat/apply)
     async applySnapchat(phone, retry = true) {
         await this.ensureValidToken(phone);
         const { normMsisdn } = this.syncFromJwt(phone);
@@ -856,7 +906,6 @@ class OoredooClient {
         }
     }
 
-    // فحص حالة الهدية اليومية (OoredooManager$8 -> /gamification/status)
     async getGamificationStatus(phone, retry = true) {
         await this.ensureValidToken(phone);
         const { normMsisdn } = this.syncFromJwt(phone);
@@ -879,8 +928,17 @@ class OoredooClient {
         }
     }
 
-    // تفعيل الهدية اليومية (OoredooManager$12 -> checkpoint + GET /gamification/play)
+    // تفعيل الهدية اليومية + حساب الوقت المتبقي (مطابق لـ OoredooMyMemberActivity$11)
     async playGamification(phone, retry = true) {
+        // 1. فحص العدّاد المحفوظ محلياً قبل إرسال طلب جديد (يمنع حظر WAF ويوفر البروكسي)
+        const cachedRem = OoredooClient.formatRemainingDailyGift(this.lastGiftPlayedAt);
+        if (cachedRem) {
+            return {
+                msg: `⏳ الهدية اليومية غير متاحة الآن.\nتكون الهدية اليومية متاحة بعد:\n${cachedRem}`,
+                newTokens: this.getTokensSnapshot()
+            };
+        }
+
         await this.ensureValidToken(phone);
         const { normMsisdn } = this.syncFromJwt(phone);
         const playPath = "/api/ooredoo-bff/gamification/play";
@@ -918,34 +976,77 @@ class OoredooClient {
                 if (OoredooClient.isHtmlOrInvalidJson(playResp.body)) {
                     return { msg: "⏳ الكثير من المحاولات، أعد المحاولة بعد 5 دقائق (رمز: 200).", newTokens: this.getTokensSnapshot() };
                 }
-                let rewardStr = "";
+
+                let giftName = "0Mo";
+                let validityHour = 24;
+                let saveTime = Date.now();
+
                 try {
                     const j = JSON.parse(playResp.body);
-                    const rw = j.reward || (j.assignedReward && j.assignedReward.reward) || j.data || j;
-                    const val = rw["usage-value"] ?? rw.usageValue ?? rw.value ?? rw.amount ?? "";
-                    const unit = rw["usage-unit"] || rw.usageUnit || rw.unit || "";
-                    const label = rw.label || rw.name || rw.title || rw.description || "";
-                    if (val) rewardStr = `\n🎁 الهدية: ${val} ${unit}`.trim();
-                    else if (label) rewardStr = `\n🎁 الهدية: ${label}`;
+                    const obj = (j.data && typeof j.data === "object") ? j.data : j;
+                    giftName = String(obj.giftName || j.giftName || "0Mo").trim();
+                    validityHour = Number(obj.validityHour ?? j.validityHour ?? 24) || 24;
+                    const playedTime = obj.playedTime || j.playedTime || obj.lastPlayedTime || j.lastPlayedTime || "";
+                    const parsedMs = OoredooClient.parseIsoToMillis(playedTime);
+                    if (parsedMs > 0) saveTime = parsedMs;
                 } catch (e) {}
-                return { msg: `🎉 تم تفعيل الهدية اليومية لأوريدو بنجاح!${rewardStr}`, newTokens: this.getTokensSnapshot() };
+
+                this.lastGiftPlayedAt = saveTime;
+
+                if (giftName.toLowerCase() === "0mo") {
+                    return {
+                        msg: "☹️ حظ سيئ!\nلم تربح شيئاً اليوم، حاول غداً!",
+                        newTokens: this.getTokensSnapshot()
+                    };
+                }
+
+                return {
+                    msg: `🎁 مبروك!\nلقد ربحت: ${giftName}\n⏳ صالحة لمدة ${validityHour} ساعة`,
+                    newTokens: this.getTokensSnapshot()
+                };
             }
 
             if (playResp.code === 500) {
-                // فحص حالة الهدية لمعرفة وقت الإتاحة القادم (مثل OoredooManager$12$1)
+                // جلب وقت آخر لعب من /gamification/status وحساب الوقت المتبقي من 24 ساعة
+                let saveTime = Date.now();
+                let parsedFromServer = false;
+
                 const st = await this.getGamificationStatus(normMsisdn, false);
                 if (st.ok && st.data) {
-                    const d = st.data.data || st.data;
-                    const nextTime = d.nextPlayDate || d.nextAvailableDate || d.nextTryDate || d.expiryDate || "";
-                    if (nextTime) {
-                        const cleanTime = String(nextTime).replace("T", " ").split(".")[0];
-                        return {
-                            msg: `⏳ لقد استلمت هديتك اليومية مسبقاً.\n🕒 المحاولة القادمة متاحة في: ${cleanTime}`,
-                            newTokens: this.getTokensSnapshot()
-                        };
+                    const dataObj = (st.data.data && typeof st.data.data === "object") ? st.data.data : st.data;
+                    const lp = dataObj.lastPlayedTime || dataObj.playedTime || "";
+                    if (lp) {
+                        const parsed = OoredooClient.parseIsoToMillis(lp);
+                        if (parsed > 0) {
+                            saveTime = parsed;
+                            parsedFromServer = true;
+                        }
                     }
                 }
-                return { msg: "⏳ لقد استلمت الهدية اليومية بالفعل أو الرقم غير مؤهل حالياً.", newTokens: this.getTokensSnapshot() };
+
+                // محاولة استخراج الوقت من جسم استجابة 500 إن وُجد
+                if (!parsedFromServer && playResp.body && !OoredooClient.isHtmlOrInvalidJson(playResp.body)) {
+                    try {
+                        const ej = JSON.parse(playResp.body);
+                        const ed = (ej.data && typeof ej.data === "object") ? ej.data : ej;
+                        const lp = ed.lastPlayedTime || ed.playedTime || "";
+                        const parsed = OoredooClient.parseIsoToMillis(lp);
+                        if (parsed > 0) saveTime = parsed;
+                    } catch (e) {}
+                }
+
+                this.lastGiftPlayedAt = saveTime;
+                const remStr = OoredooClient.formatRemainingDailyGift(saveTime);
+                if (remStr) {
+                    return {
+                        msg: `⏳ الهدية اليومية غير متاحة الآن.\nتكون الهدية اليومية متاحة بعد:\n${remStr}`,
+                        newTokens: this.getTokensSnapshot()
+                    };
+                }
+                return {
+                    msg: "⏳ لقد استلمت الهدية اليومية بالفعل، حاول مجدداً غداً!",
+                    newTokens: this.getTokensSnapshot()
+                };
             }
 
             if (playResp.code === 429) {
@@ -1429,12 +1530,17 @@ function getMainMenuQR(operator = "djezzy") {
     return qr;
 }
 
-function getMainMenuText(operator = "djezzy") {
+function getMainMenuText(operator = "djezzy", account = null) {
     if (operator === "ooredoo") {
+        let giftStatus = "";
+        if (account && account.lastGiftPlayedAt) {
+            const rem = OoredooClient.formatRemainingDailyGift(account.lastGiftPlayedAt);
+            giftStatus = rem ? ` (⏳ بعد ${rem})` : " (✅ جاهزة)";
+        }
         return "🔴 قائمة أوريدو — اختر من الأزرار أو أرسل الرقم:\n" +
                "1️⃣ الرصيد والباقات\n" +
                "2️⃣ عروض أوريدو\n" +
-               "3️⃣ 🎁 الهدية اليومية\n" +
+               `3️⃣ 🎁 الهدية اليومية${giftStatus}\n` +
                "4️⃣ 🐍 هدية Power of Snake\n" +
                "5️⃣ 👻 هدية سناب شات\n" +
                "6️⃣ تسجيل الخروج";
@@ -1456,6 +1562,7 @@ function updateStoredTokens(db, psid, newTokens) {
     if (newTokens.rt) db[psid].refreshToken = newTokens.rt;
     if (newTokens.iid) db[psid].instanceId = newTokens.iid;
     if (newTokens.psig) db[psid].platformSig = newTokens.psig;
+    if (newTokens.lastGiftPlayedAt) db[psid].lastGiftPlayedAt = newTokens.lastGiftPlayedAt;
     saveData(db);
 }
 
@@ -1632,7 +1739,7 @@ async function handleMessage(sender_psid, received_message) {
                     saveData(db);
                     delete userSteps[sender_psid];
                     await callSendAPI(sender_psid, { "text": "✅ تم تسجيل الدخول لحساب أوريدو بنجاح!" });
-                    await callSendAPI(sender_psid, { "text": getMainMenuText("ooredoo"), "quick_replies": getMainMenuQR("ooredoo") });
+                    await callSendAPI(sender_psid, { "text": getMainMenuText("ooredoo", db[sender_psid]), "quick_replies": getMainMenuQR("ooredoo") });
                 } else {
                     await callSendAPI(sender_psid, { "text": res.msg || "❌ كود خاطئ، أعد إرساله أو أرسل 0 للإلغاء:" });
                 }
@@ -1649,7 +1756,7 @@ async function handleMessage(sender_psid, received_message) {
                     saveData(db);
                     delete userSteps[sender_psid];
                     await callSendAPI(sender_psid, { "text": "✅ تم تسجيل الدخول لحساب جازي بنجاح!" });
-                    await callSendAPI(sender_psid, { "text": getMainMenuText("djezzy"), "quick_replies": getMainMenuQR("djezzy") });
+                    await callSendAPI(sender_psid, { "text": getMainMenuText("djezzy", db[sender_psid]), "quick_replies": getMainMenuQR("djezzy") });
                 } else {
                     await callSendAPI(sender_psid, { "text": "❌ كود التفعيل خاطئ، أعد إرساله أو أرسل 0 للإلغاء:" });
                 }
@@ -1677,8 +1784,10 @@ async function handleMessage(sender_psid, received_message) {
     }
     // --- أوامر أوريدو ---
     else if (operator === "ooredoo" && (lowerText === "3" || lowerText.includes("يومي") || lowerText.includes("هدية") || payloadQR === "OOREDOO_GIFT")) {
-        await callSendAPI(sender_psid, { "text": "⏳ جاري تفعيل الهدية اليومية لأوريدو..." });
         const client = new OoredooClient(account);
+        if (!OoredooClient.formatRemainingDailyGift(account.lastGiftPlayedAt)) {
+            await callSendAPI(sender_psid, { "text": "⏳ جاري تفعيل الهدية اليومية لأوريدو..." });
+        }
         const res = await client.playGamification(account.phone);
         updateStoredTokens(db, sender_psid, res.newTokens);
         await callSendAPI(sender_psid, { "text": res.msg, "quick_replies": getMainMenuQR("ooredoo") });
@@ -1753,7 +1862,7 @@ async function handleMessage(sender_psid, received_message) {
                 return;
             }
         }
-        await callSendAPI(sender_psid, { "text": getMainMenuText(operator), "quick_replies": getMainMenuQR(operator) });
+        await callSendAPI(sender_psid, { "text": getMainMenuText(operator, account), "quick_replies": getMainMenuQR(operator) });
     }
 }
 
@@ -1852,8 +1961,10 @@ async function handlePostback(sender_psid, received_postback) {
         if (operator === "ooredoo") await sendOoredooOffers(sender_psid);
         else await sendDjezzyOffers(sender_psid);
     } else if (payload === "OOREDOO_GIFT" && operator === "ooredoo") {
-        await callSendAPI(sender_psid, { "text": "⏳ جاري تفعيل الهدية اليومية لأوريدو..." });
         const client = new OoredooClient(account);
+        if (!OoredooClient.formatRemainingDailyGift(account.lastGiftPlayedAt)) {
+            await callSendAPI(sender_psid, { "text": "⏳ جاري تفعيل الهدية اليومية لأوريدو..." });
+        }
         const res = await client.playGamification(account.phone);
         updateStoredTokens(db, sender_psid, res.newTokens);
         await callSendAPI(sender_psid, { "text": res.msg, "quick_replies": getMainMenuQR("ooredoo") });
