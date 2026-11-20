@@ -55,6 +55,7 @@ const OOREDOO_CLIENT_ID = "myooredoo-app";
 const OOREDOO_X_VERSION = "1.5.19";
 const OOREDOO_X_SIGNATURE = "ee41e0dcab1ac6840c6d83cba9dcbe1d4b24074fdab16718ae12f48950080114";
 
+// عروض جازي الثابتة
 const OFFERS_LIST = {
     "BTL500MBHOUR": { "name": "⚡ 1GB ساعة (40دج)", "price": "40 DA", "desc": "ساعة إنترنت بلا حدود" },
     "BTLINTSPEEDDAY2Go": { "name": "📅 4GB يومي (70دج)", "price": "70 DA", "desc": "24 ساعة إنترنت" },
@@ -68,8 +69,34 @@ const OFFERS_LIST = {
     "BTLDATA2WEEKS": { "name": "⏳ 4GB أسبوعين (400دج)", "price": "400 DA", "desc": "صالحة لمدة 15 يوم" }
 };
 
+// عروض أوريدو الثابتة (المستخرجة من OoredooOffersActivity)
+const OOREDOO_STATIC_OFFERS = [
+    // ⚡ يومية
+    { id: "ord_d1", category: "daily", code: "ATL_24H_DATA_90DZD_5Go", name: "5GB 🔥", btn: "🔥 5GB (90دج)", price: "90 دج", internet: "5GB", duration: "24 ساعة", actionType: "bundle" },
+    { id: "ord_d2", category: "daily", code: "ATL_72H_DATA_190DZD_10Go", name: "10GB 🔥", btn: "🔥 10GB 3ي(190)", price: "190 دج", internet: "10GB", duration: "3 أيام", actionType: "bundle" },
+
+    // 📅 أسبوعية
+    { id: "ord_w1", category: "weekly", code: "ATL_7D_DATA_490DZD_30Go", name: "30GB 🔥", btn: "🔥 30GB 7ي(490)", price: "490 دج", internet: "30GB", duration: "7 أيام", actionType: "bundle" },
+
+    // 🗓️ شهرية (BYOP)
+    { id: "ord_m1", category: "monthly", code: '{"validity":"Monthly","limitedBundleDetails":[{"account":"data","allocation":30}],"unlimitedBundleDetails":[]}', name: "30GB 🌐", btn: "🌐 30GB (950دج)", price: "950 دج", internet: "30GB", duration: "شهر", actionType: "byop" },
+    { id: "ord_m2", category: "monthly", code: '{"validity":"Monthly","limitedBundleDetails":[{"account":"data","allocation":50}],"unlimitedBundleDetails":[]}', name: "50GB 🌐", btn: "🌐 50GB (1250دج)", price: "1250 دج", internet: "50GB", duration: "شهر", actionType: "byop" },
+    { id: "ord_m3", category: "monthly", code: '{"validity":"Monthly","limitedBundleDetails":[{"account":"data","allocation":60}],"unlimitedBundleDetails":[]}', name: "60GB 🌐", btn: "🌐 60GB (1350دج)", price: "1350 دج", internet: "60GB", duration: "شهر", actionType: "byop" },
+    { id: "ord_m4", category: "monthly", code: '{"validity":"Monthly","limitedBundleDetails":[{"account":"data","allocation":70}],"unlimitedBundleDetails":[]}', name: "70GB 🌐", btn: "🌐 70GB (1475دج)", price: "1475 دج", internet: "70GB", duration: "شهر", actionType: "byop" },
+
+    // 📱 سوشيال وخاصة (BYOP)
+    { id: "ord_s1", category: "special", code: '{"validity":"Biweekly","limitedBundleDetails":[],"unlimitedBundleDetails":["WA"]}', name: "WhatsApp 💬", btn: "💬 واتساب 15ي(50)", price: "50 دج", internet: "واتساب", duration: "15 يوم", actionType: "byop" },
+    { id: "ord_s2", category: "special", code: '{"validity":"Weekly","limitedBundleDetails":[],"unlimitedBundleDetails":["FB"]}', name: "Facebook 📘", btn: "📘 فيسبوك 7ي(80)", price: "80 دج", internet: "فيسبوك", duration: "أسبوع", actionType: "byop" },
+    { id: "ord_s3", category: "special", code: '{"validity":"Biweekly","limitedBundleDetails":[],"unlimitedBundleDetails":["FB"]}', name: "Facebook 📘", btn: "📘 فيسبوك 15ي(100)", price: "100 دج", internet: "فيسبوك", duration: "15 يوم", actionType: "byop" },
+    { id: "ord_s4", category: "special", code: '{"validity":"Biweekly","limitedBundleDetails":[],"unlimitedBundleDetails":["IG"]}', name: "Instagram 📸", btn: "📸 انستا 15ي(100)", price: "100 دج", internet: "إنستاغرام", duration: "15 يوم", actionType: "byop" },
+    { id: "ord_s5", category: "special", code: '{"validity":"Biweekly","limitedBundleDetails":[],"unlimitedBundleDetails":["YT"]}', name: "YouTube ▶️", btn: "▶️ يوتيوب 15ي(100)", price: "100 دج", internet: "يوتيوب", duration: "15 يوم", actionType: "byop" },
+    { id: "ord_s6", category: "special", code: '{"validity":"Monthly","limitedBundleDetails":[],"unlimitedBundleDetails":["FB"]}', name: "Facebook 📘", btn: "📘 فيسبوك شهر(200)", price: "200 دج", internet: "فيسبوك", duration: "شهر", actionType: "byop" },
+    { id: "ord_s7", category: "special", code: '{"validity":"Monthly","limitedBundleDetails":[],"unlimitedBundleDetails":["IG"]}', name: "Instagram 📸", btn: "📸 انستا شهر(200)", price: "200 دج", internet: "إنستاغرام", duration: "شهر", actionType: "byop" },
+    { id: "ord_s8", category: "special", code: '{"validity":"Monthly","limitedBundleDetails":[],"unlimitedBundleDetails":["YT"]}', name: "YouTube ▶️", btn: "▶️ يوتيوب شهر(200)", price: "200 دج", internet: "يوتيوب", duration: "شهر", actionType: "byop" }
+];
+
 // =======================================================
-// 📦 نظام العروض الديناميكية (DynamicOffersManager)
+// 📦 نظام العروض الديناميكية ودمجها مع عروض أوريدو
 // =======================================================
 let dynamicOffersCache = [];
 
@@ -81,9 +108,7 @@ function cleanOfferString(obj, key) {
 
 function formatOfferPrice(obj) {
     if (!obj || obj.price === undefined || obj.price === null) return "";
-    if (typeof obj.price === "number") {
-        return `${obj.price} دج`;
-    }
+    if (typeof obj.price === "number") return `${obj.price} دج`;
     const s = String(obj.price).trim();
     if (!s || s.toLowerCase() === "null") return "";
     const u = s.toUpperCase();
@@ -93,6 +118,14 @@ function formatOfferPrice(obj) {
 
 function isOoredooOffer(obj) {
     return cleanOfferString(obj, "operator").toUpperCase() === "OOREDOO";
+}
+
+function mapArabicTypeToCategory(typeStr) {
+    const t = String(typeStr || "").trim();
+    if (t === "يومي" || t.toLowerCase() === "daily") return "daily";
+    if (t === "أسبوعي" || t === "اسبوعي" || t.toLowerCase() === "weekly") return "weekly";
+    if (t === "شهري" || t.toLowerCase() === "monthly") return "monthly";
+    return "special";
 }
 
 async function fetchDynamicOffers() {
@@ -118,23 +151,58 @@ async function fetchDynamicOffers() {
     return false;
 }
 
-function getOoredooDynamicOffers() {
-    return dynamicOffersCache.filter(o => isOoredooOffer(o));
-}
+// دمج العروض الثابتة + الديناميكية لأوريدو (مطابق لـ initOfferData + updateOrAddOffer)
+function getMergedOoredooOffers() {
+    const merged = OOREDOO_STATIC_OFFERS.map(item => ({ ...item }));
+    const dynOoredoo = dynamicOffersCache.filter(o => isOoredooOffer(o));
 
-function getOfferCode(offer, fallback = "") {
-    return cleanOfferString(offer, "bundleCode")
-        || cleanOfferString(offer, "code")
-        || cleanOfferString(offer, "packageCode")
-        || cleanOfferString(offer, "id")
-        || fallback;
-}
+    dynOoredoo.forEach((obj, idx) => {
+        const code = cleanOfferString(obj, "packageCode")
+            || cleanOfferString(obj, "bundleCode")
+            || cleanOfferString(obj, "code")
+            || cleanOfferString(obj, "id");
+        if (!code) return;
 
-function getOfferTitle(offer, fallback = "عرض أوريدو") {
-    return cleanOfferString(offer, "title")
-        || cleanOfferString(offer, "name")
-        || cleanOfferString(offer, "label")
-        || getOfferCode(offer, fallback);
+        const name = cleanOfferString(obj, "name") || cleanOfferString(obj, "title") || code;
+        const price = formatOfferPrice(obj);
+        const internet = cleanOfferString(obj, "internet");
+        const duration = cleanOfferString(obj, "duration");
+        const calls = cleanOfferString(obj, "calls");
+        const sms = cleanOfferString(obj, "sms");
+        const category = mapArabicTypeToCategory(cleanOfferString(obj, "type"));
+
+        let actionType = cleanOfferString(obj, "actionType").toLowerCase();
+        const byopData = obj.byopPayload || obj.payload || null;
+        if (!actionType) {
+            if (byopData || code.startsWith("{")) actionType = "byop";
+            else actionType = "bundle";
+        }
+
+        const dynItem = {
+            id: `ord_dyn_${idx}`,
+            category,
+            code: byopData ? (typeof byopData === "string" ? byopData : JSON.stringify(byopData)) : code,
+            name,
+            btn: truncateBtnTitle(price ? `${name} (${price})` : name),
+            price,
+            internet,
+            duration,
+            calls,
+            sms,
+            actionType,
+            isNew: true
+        };
+
+        const existingIdx = merged.findIndex(m => m.code === dynItem.code);
+        if (existingIdx >= 0) {
+            dynItem.id = merged[existingIdx].id;
+            merged[existingIdx] = dynItem;
+        } else {
+            merged.push(dynItem);
+        }
+    });
+
+    return merged;
 }
 
 function detectOperator(phone) {
@@ -203,7 +271,7 @@ async function verifyAndSubscribeFacebook() {
 }
 
 // =======================================================
-// 🔴 Ooredoo API Client (مع عدّاد الوقت المتبقي للهدية اليومية)
+// 🔴 Ooredoo API Client
 // =======================================================
 class OoredooClient {
     constructor(userData = null) {
@@ -304,7 +372,6 @@ class OoredooClient {
         }
     }
 
-    // مطابق لـ OoredooManager.parseIsoToMillis (UTC عند وجود Z، أو GMT+1 بتوقيت الجزائر)
     static parseIsoToMillis(isoStr) {
         if (!isoStr) return 0;
         let cleaned = String(isoStr).trim();
@@ -318,14 +385,13 @@ class OoredooClient {
         const isUtc = cleaned.endsWith("Z") || cleaned.endsWith("z");
         const hasOffset = /[+-]\d{2}:?\d{2}$/.test(cleaned);
 
-        // تقليص الكسور العشرية للثواني إلى 3 أرقام كحد أقصى
         cleaned = cleaned.replace(/\.(\d{3})\d+/, ".$1");
         if (!cleaned.includes("T") && cleaned.includes(" ")) {
             cleaned = cleaned.replace(" ", "T");
         }
 
         if (!isUtc && !hasOffset) {
-            cleaned += "+01:00"; // توقيت الجزائر GMT+1
+            cleaned += "+01:00";
         }
 
         const parsed = Date.parse(cleaned);
@@ -335,10 +401,9 @@ class OoredooClient {
         return !isNaN(fallback) && fallback > 0 ? fallback : 0;
     }
 
-    // حساب وتنسيق الوقت المتبقي لمرور 24 ساعة (مطابق لـ OoredooMyMemberActivity$11)
     static formatRemainingDailyGift(lastPlayedMs) {
         if (!lastPlayedMs || lastPlayedMs <= 0) return null;
-        const DAY_MS = 86400000; // 24 ساعة (0x5265c00)
+        const DAY_MS = 86400000;
         const remaining = DAY_MS - (Date.now() - lastPlayedMs);
         if (remaining <= 0) return null;
 
@@ -928,9 +993,7 @@ class OoredooClient {
         }
     }
 
-    // تفعيل الهدية اليومية + حساب الوقت المتبقي (مطابق لـ OoredooMyMemberActivity$11)
     async playGamification(phone, retry = true) {
-        // 1. فحص العدّاد المحفوظ محلياً قبل إرسال طلب جديد (يمنع حظر WAF ويوفر البروكسي)
         const cachedRem = OoredooClient.formatRemainingDailyGift(this.lastGiftPlayedAt);
         if (cachedRem) {
             return {
@@ -1007,7 +1070,6 @@ class OoredooClient {
             }
 
             if (playResp.code === 500) {
-                // جلب وقت آخر لعب من /gamification/status وحساب الوقت المتبقي من 24 ساعة
                 let saveTime = Date.now();
                 let parsedFromServer = false;
 
@@ -1024,7 +1086,6 @@ class OoredooClient {
                     }
                 }
 
-                // محاولة استخراج الوقت من جسم استجابة 500 إن وُجد
                 if (!parsedFromServer && playResp.body && !OoredooClient.isHtmlOrInvalidJson(playResp.body)) {
                     try {
                         const ej = JSON.parse(playResp.body);
@@ -1577,6 +1638,7 @@ app.get('/', (req, res) => {
             <p><b>🔔 اشتراك الرسائل:</b> ${botDiagnostics.webhookSubStatus}</p>
             <p><b>🌐 البروكسي الجزائري:</b> ${proxyUrl ? "✅ مفعل" : "❌ مفقود"}</p>
             <p><b>📦 العروض الديناميكية المحملة:</b> ${botDiagnostics.dynamicOffersCount}</p>
+            <p><b>🔴 إجمالي عروض أوريدو الجاهزة:</b> ${getMergedOoredooOffers().length}</p>
             <hr>
             <h3>📋 آخر الأحداث:</h3>
             <pre style="background:#222; padding:15px; border-radius:8px; direction:ltr; text-align:left;">${botDiagnostics.lastEvents.join('\n') || 'لا توجد أحداث بعد...'}</pre>
@@ -1637,25 +1699,127 @@ async function callSendAPI(sender_psid, response) {
     }
 }
 
-async function executeOoredooOfferPurchase(sender_psid, db, account, code) {
-    if (dynamicOffersCache.length === 0) await fetchDynamicOffers();
-    const ooredooOffers = getOoredooDynamicOffers();
-    const matched = ooredooOffers.find(o => getOfferCode(o).toLowerCase() === String(code).toLowerCase());
+// عرض أقسام عروض أوريدو الأربعة (مناسب لـ Messenger و FB Lite)
+async function sendOoredooOffersCategories(sender_psid) {
+    const all = getMergedOoredooOffers();
+    const cDaily = all.filter(o => o.category === "daily").length;
+    const cWeekly = all.filter(o => o.category === "weekly").length;
+    const cMonthly = all.filter(o => o.category === "monthly").length;
+    const cSpecial = all.filter(o => o.category === "special").length;
 
-    const label = matched ? getOfferTitle(matched, code) : code;
-    const price = matched ? formatOfferPrice(matched) : "";
-    const fullLabel = price ? `${label} (${price})` : label;
+    await callSendAPI(sender_psid, {
+        "attachment": {
+            "type": "template",
+            "payload": {
+                "template_type": "button",
+                "text": "🔴 عروض أوريدو — اختر القسم:",
+                "buttons": [
+                    { "type": "postback", "title": truncateBtnTitle(`⚡ يومية (${cDaily})`), "payload": "OOREDOO_CAT_daily" },
+                    { "type": "postback", "title": truncateBtnTitle(`📅 أسبوعية (${cWeekly})`), "payload": "OOREDOO_CAT_weekly" },
+                    { "type": "postback", "title": truncateBtnTitle(`🗓️ شهرية (${cMonthly})`), "payload": "OOREDOO_CAT_monthly" }
+                ]
+            }
+        }
+    });
 
+    await callSendAPI(sender_psid, {
+        "attachment": {
+            "type": "template",
+            "payload": {
+                "template_type": "button",
+                "text": "📱 باقات السوشيال والعروض الخاصة:",
+                "buttons": [
+                    { "type": "postback", "title": truncateBtnTitle(`📱 سوشيال وخاصة (${cSpecial})`), "payload": "OOREDOO_CAT_special" }
+                ]
+            }
+        },
+        "quick_replies": getMainMenuQR("ooredoo")
+    });
+}
+
+// عرض قائمة عروض قسم محدد من أوريدو
+async function sendOoredooOffersByCategory(sender_psid, category) {
+    const titles = {
+        daily: "⚡ عروض أوريدو اليومية",
+        weekly: "📅 عروض أوريدو الأسبوعية",
+        monthly: "🗓️ عروض أوريدو الشهرية",
+        special: "📱 عروض السوشيال والخاصة"
+    };
+    const items = getMergedOoredooOffers().filter(o => o.category === category);
+    if (items.length === 0) {
+        await callSendAPI(sender_psid, {
+            "text": "🔸 لا توجد عروض متاحة في هذا القسم حالياً.",
+            "quick_replies": getMainMenuQR("ooredoo")
+        });
+        return;
+    }
+
+    const headerTitle = titles[category] || "🔴 عروض أوريدو";
+    for (let i = 0; i < items.length; i += 3) {
+        const chunk = items.slice(i, i + 3);
+        let descText = `${headerTitle} (${Math.floor(i / 3) + 1}):\n`;
+        const buttons = chunk.map(offer => {
+            const extraParts = [];
+            if (offer.duration) extraParts.push(offer.duration);
+            if (offer.price) extraParts.push(offer.price);
+            if (offer.calls) extraParts.push(`📞 ${offer.calls}`);
+            if (offer.sms) extraParts.push(`💬 ${offer.sms}`);
+            const badge = offer.isNew ? "✨ " : "";
+            descText += `• ${badge}${offer.name} — ${extraParts.join(" | ")}\n`;
+
+            return {
+                "type": "postback",
+                "title": truncateBtnTitle(offer.btn || `${offer.name} (${offer.price})`),
+                "payload": `BUY_OOREDOO_${offer.id}`
+            };
+        });
+
+        const isLastChunk = (i + 3 >= items.length);
+        const messagePayload = {
+            "attachment": {
+                "type": "template",
+                "payload": {
+                    "template_type": "button",
+                    "text": descText.trim(),
+                    "buttons": buttons
+                }
+            }
+        };
+        if (isLastChunk) {
+            messagePayload.quick_replies = [
+                { "content_type": "text", "title": "🔙 أقسام العروض", "payload": "OFFERS" },
+                ...getMainMenuQR("ooredoo")
+            ];
+        }
+        await callSendAPI(sender_psid, messagePayload);
+    }
+}
+
+async function executeOoredooOfferPurchase(sender_psid, db, account, offerIdOrCode) {
+    const allOffers = getMergedOoredooOffers();
+    const matched = allOffers.find(
+        o => o.id === offerIdOrCode || o.code.toLowerCase() === String(offerIdOrCode).toLowerCase()
+    );
+
+    if (!matched) {
+        await callSendAPI(sender_psid, {
+            "text": "⚠️ العرض المطلوب غير موجود أو تم تحديث القائمة، اختر العرض مجدداً.",
+            "quick_replies": getMainMenuQR("ooredoo")
+        });
+        return;
+    }
+
+    const fullLabel = `${matched.name}${matched.duration ? ` - ${matched.duration}` : ""}${matched.price ? ` (${matched.price})` : ""}`;
     await callSendAPI(sender_psid, { "text": `⏳ جاري تفعيل: ${fullLabel}...` });
-    const client = new OoredooClient(account);
 
+    const client = new OoredooClient(account);
     let res;
-    const byopData = matched && (matched.byopPayload || matched.payload || (cleanOfferString(matched, "type").toLowerCase() === "byop" ? matched.body : null));
-    if (byopData) {
-        res = await client.purchaseByopBundle(account.phone, byopData, fullLabel);
+    if (matched.actionType === "snapchat") {
+        res = await client.applySnapchat(account.phone);
+    } else if (matched.actionType === "byop") {
+        res = await client.purchaseByopBundle(account.phone, matched.code, fullLabel);
     } else {
-        const bundleCode = matched ? getOfferCode(matched, code) : code;
-        res = await client.purchaseDynamicBundle(account.phone, bundleCode, fullLabel);
+        res = await client.purchaseDynamicBundle(account.phone, matched.code, fullLabel);
     }
 
     updateStoredTokens(db, sender_psid, res.newTokens);
@@ -1779,11 +1943,24 @@ async function handleMessage(sender_psid, received_message) {
         await callSendAPI(sender_psid, { "text": res.msg, "quick_replies": getMainMenuQR(operator) });
     }
     else if (lowerText === "2" || lowerText.includes("عروض") || payloadQR === "OFFERS") {
-        if (operator === "ooredoo") await sendOoredooOffers(sender_psid);
+        if (operator === "ooredoo") await sendOoredooOffersCategories(sender_psid);
         else await sendDjezzyOffers(sender_psid);
     }
+    // --- اختصارات أقسام أوريدو النصية ---
+    else if (operator === "ooredoo" && (lowerText === "يومية" || lowerText === "يومي")) {
+        await sendOoredooOffersByCategory(sender_psid, "daily");
+    }
+    else if (operator === "ooredoo" && (lowerText === "أسبوعية" || lowerText === "اسبوعية" || lowerText === "أسبوعي")) {
+        await sendOoredooOffersByCategory(sender_psid, "weekly");
+    }
+    else if (operator === "ooredoo" && (lowerText === "شهرية" || lowerText === "شهري")) {
+        await sendOoredooOffersByCategory(sender_psid, "monthly");
+    }
+    else if (operator === "ooredoo" && (lowerText.includes("سوشيال") || lowerText.includes("خاصة") || lowerText.includes("واتساب") || lowerText.includes("فيسبوك") || lowerText.includes("يوتيوب") || lowerText.includes("انستا"))) {
+        await sendOoredooOffersByCategory(sender_psid, "special");
+    }
     // --- أوامر أوريدو ---
-    else if (operator === "ooredoo" && (lowerText === "3" || lowerText.includes("يومي") || lowerText.includes("هدية") || payloadQR === "OOREDOO_GIFT")) {
+    else if (operator === "ooredoo" && (lowerText === "3" || lowerText.includes("هدية") || payloadQR === "OOREDOO_GIFT")) {
         const client = new OoredooClient(account);
         if (!OoredooClient.formatRemainingDailyGift(account.lastGiftPlayedAt)) {
             await callSendAPI(sender_psid, { "text": "⏳ جاري تفعيل الهدية اليومية لأوريدو..." });
@@ -1856,9 +2033,9 @@ async function handleMessage(sender_psid, received_message) {
                 return;
             }
         } else if (operator === "ooredoo") {
-            const matchedOoredoo = getOoredooDynamicOffers().find(o => getOfferCode(o).toLowerCase() === lowerText);
+            const matchedOoredoo = getMergedOoredooOffers().find(o => o.code.toLowerCase() === lowerText);
             if (matchedOoredoo) {
-                await executeOoredooOfferPurchase(sender_psid, db, account, getOfferCode(matchedOoredoo));
+                await executeOoredooOfferPurchase(sender_psid, db, account, matchedOoredoo.id);
                 return;
             }
         }
@@ -1891,49 +2068,6 @@ async function sendDjezzyOffers(sender_psid) {
     }
 }
 
-async function sendOoredooOffers(sender_psid) {
-    if (dynamicOffersCache.length === 0) await fetchDynamicOffers();
-    const ooredooOffers = getOoredooDynamicOffers();
-
-    if (ooredooOffers.length === 0) {
-        await callSendAPI(sender_psid, {
-            "text": "🔸 لا توجد عروض أوريدو مضافة حالياً.",
-            "quick_replies": getMainMenuQR("ooredoo")
-        });
-        return;
-    }
-
-    for (let i = 0; i < ooredooOffers.length; i += 3) {
-        const chunk = ooredooOffers.slice(i, i + 3);
-        let descText = `🔴 عروض أوريدو (${Math.floor(i / 3) + 1}):\n`;
-        const buttons = chunk.map((offer, idx) => {
-            const title = getOfferTitle(offer, `عرض ${i + idx + 1}`);
-            const price = formatOfferPrice(offer);
-            const code = getOfferCode(offer, `ITEM_${i + idx}`);
-            descText += `• ${title}${price ? ` — ${price}` : ""}\n`;
-            return {
-                "type": "postback",
-                "title": truncateBtnTitle(price ? `${title} (${price})` : title),
-                "payload": `BUY_OOREDOO_${code}`
-            };
-        });
-
-        const isLastChunk = (i + 3 >= ooredooOffers.length);
-        const messagePayload = {
-            "attachment": {
-                "type": "template",
-                "payload": {
-                    "template_type": "button",
-                    "text": descText.trim(),
-                    "buttons": buttons
-                }
-            }
-        };
-        if (isLastChunk) messagePayload.quick_replies = getMainMenuQR("ooredoo");
-        await callSendAPI(sender_psid, messagePayload);
-    }
-}
-
 async function handlePostback(sender_psid, received_postback) {
     let payload = received_postback.payload;
     let db = loadData();
@@ -1958,8 +2092,11 @@ async function handlePostback(sender_psid, received_postback) {
         updateStoredTokens(db, sender_psid, res.newTokens);
         await callSendAPI(sender_psid, { "text": res.msg, "quick_replies": getMainMenuQR(operator) });
     } else if (payload === "GET_OFFERS" || payload === "OFFERS") {
-        if (operator === "ooredoo") await sendOoredooOffers(sender_psid);
+        if (operator === "ooredoo") await sendOoredooOffersCategories(sender_psid);
         else await sendDjezzyOffers(sender_psid);
+    } else if (payload.startsWith("OOREDOO_CAT_") && operator === "ooredoo") {
+        const cat = payload.replace("OOREDOO_CAT_", "").trim();
+        await sendOoredooOffersByCategory(sender_psid, cat);
     } else if (payload === "OOREDOO_GIFT" && operator === "ooredoo") {
         const client = new OoredooClient(account);
         if (!OoredooClient.formatRemainingDailyGift(account.lastGiftPlayedAt)) {
@@ -2005,8 +2142,8 @@ async function handlePostback(sender_psid, received_postback) {
         delete userSteps[sender_psid];
         await callSendAPI(sender_psid, { "text": "🔒 تم الخروج." });
     } else if (payload.startsWith("BUY_OOREDOO_") && operator === "ooredoo") {
-        const code = payload.replace("BUY_OOREDOO_", "").trim();
-        await executeOoredooOfferPurchase(sender_psid, db, account, code);
+        const offerId = payload.replace("BUY_OOREDOO_", "").trim();
+        await executeOoredooOfferPurchase(sender_psid, db, account, offerId);
     } else if (payload.startsWith("BUY_") && operator === "djezzy") {
         try {
             let code = payload.split("BUY_")[1].trim();
